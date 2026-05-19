@@ -337,6 +337,28 @@ class Config:
         self.enabled_bridges = current
 
     # ------------------------------------------------------------------
+    # Safety opt-ins
+    # ------------------------------------------------------------------
+
+    @property
+    def allow_strobe(self) -> bool:
+        """Explicit opt-in for the photosensitive-epilepsy-hazardous beat-strobe.
+
+        Default: ``False`` — the beat-strobe bridge refuses to fire strobe
+        bursts until this is true.  Opt in via ``--allow-strobe`` on
+        ``dc29 flow`` / ``dc29 start``, ``[bridges] allow_strobe = true`` in
+        ``~/.config/dc29/config.toml``, or the "I understand" confirm modal
+        on the TUI Bridges & Inputs tab.  See ``SAFETY.md``.
+        """
+        if "allow_strobe" in self._overrides:
+            return bool(self._overrides["allow_strobe"])
+        return bool(self._raw.get("bridges", {}).get("allow_strobe", False))
+
+    @allow_strobe.setter
+    def allow_strobe(self, value: bool) -> None:
+        self._overrides["allow_strobe"] = bool(value)
+
+    # ------------------------------------------------------------------
     # Teams section
     # ------------------------------------------------------------------
 

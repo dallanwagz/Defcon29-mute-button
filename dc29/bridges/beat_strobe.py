@@ -96,6 +96,18 @@ class BeatStrobeBridge(BaseBridge):
     # ------------------------------------------------------------------
 
     async def run(self) -> None:
+        if not self._cfg.allow_strobe:
+            log.warning(
+                "beat-strobe: refusing to start without explicit opt-in.  "
+                "This bridge fires rapid (~100 Hz) flashing light bursts that "
+                "can trigger seizures in people with photosensitive epilepsy.  "
+                "Opt in with `--allow-strobe` on the CLI, "
+                "`[bridges] allow_strobe = true` in config.toml, or the "
+                "confirm modal in the TUI Bridges tab.  See SAFETY.md."
+            )
+            await asyncio.Event().wait()
+            return
+
         if not HAS_AUDIO:
             log.warning(
                 "beat-strobe: numpy + sounddevice not installed.  "
