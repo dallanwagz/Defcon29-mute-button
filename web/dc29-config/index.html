@@ -124,6 +124,50 @@
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
 
+  #front-door .demo-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+  }
+  @media (max-width: 540px) {
+    #front-door .demo-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  .demo-btn {
+    border: none; cursor: pointer;
+    padding: 18px 8px; border-radius: 8px;
+    font-size: 13px; line-height: 1.3;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    color: #07101a; font-weight: 600;
+    transition: transform 0.08s ease, box-shadow 0.12s ease;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.4);
+    text-align: center;
+    font-family: inherit;
+  }
+  .demo-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+  .demo-btn:active { transform: translateY(0); }
+  .demo-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .demo-btn .pos { font-size: 11px; opacity: 0.85; letter-spacing: 0.5px; text-transform: uppercase; }
+  .demo-btn .role { font-size: 11px; opacity: 0.9; font-weight: 500; }
+  .demo-btn .shortcut {
+    font-family: ui-monospace, "SF Mono", monospace; font-size: 11px;
+    background: rgba(7, 16, 26, 0.22); padding: 2px 6px; border-radius: 4px;
+    font-weight: 500;
+  }
+  .demo-btn.b1 { background: #5ec97a; }
+  .demo-btn.b2 { background: #6fa6f5; }
+  .demo-btn.b3 { background: #ffc857; }
+  .demo-btn.b4 { background: #e85d5d; }
+  #front-door .demo-feedback {
+    margin-top: 12px; padding: 10px 12px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text-muted); font-size: 13px; min-height: 1.6em;
+    font-family: ui-monospace, "SF Mono", monospace;
+  }
+  #front-door .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    background: rgba(74, 166, 255, 0.15); color: var(--accent);
+    font-size: 11px; font-weight: 600; margin-right: 6px;
+    letter-spacing: 0.4px; text-transform: uppercase;
+  }
+
   footer {
     text-align: center; color: var(--text-muted); font-size: 12px;
     padding: 24px; border-top: 1px solid var(--border); margin-top: 24px;
@@ -141,6 +185,40 @@
 </header>
 
 <main>
+
+<div class="panel" id="front-door">
+  <h2>No badge yet? Try the buttons</h2>
+  <p class="hint">
+    <span class="pill">no badge required</span>
+    <b>You do not need the badge to try this.</b>  The DC29 badge fork is
+    a 4-button macro keypad whose action depends on the focused app.
+    Each physical button is in a <b>fixed positional color</b> with a
+    fixed semantic role, so 15+ apps stay learnable.  Pick an app below
+    and hover or tap each button to see what it would fire.
+  </p>
+  <div class="row" style="margin-bottom: 12px">
+    <label for="demo-app">Pretend I'm focused on:</label>
+    <select id="demo-app" style="min-width: 220px">
+      <option value="default">(no app — generic browser shortcuts)</option>
+      <option value="vscode">VS Code (editor)</option>
+      <option value="github">GitHub (web)</option>
+      <option value="jira">Jira (web)</option>
+      <option value="word">Word (native)</option>
+      <option value="excel">Excel (native)</option>
+      <option value="chatgpt">ChatGPT (web)</option>
+      <option value="claude">Claude (web)</option>
+    </select>
+  </div>
+  <div class="demo-grid" id="demo-grid"><!-- populated by JS --></div>
+  <div class="demo-feedback" id="demo-feedback">Hover or click a button…</div>
+  <p class="hint" style="margin-top: 14px; font-size: 12px">
+    Source &amp; build notes:
+    <a href="https://github.com/dallanwagz/Defcon29-mute-button" target="_blank">github.com/dallanwagz/Defcon29-mute-button</a>
+    · Deep-dive writeup site:
+    <a href="https://dallanwagz.github.io/Defcon29-mute-button/docs/" target="_blank">dallanwagz.github.io/Defcon29-mute-button/docs/</a>
+    (MAT-32 — coming soon).
+  </p>
+</div>
 
 <div class="panel">
   <h2>Connect</h2>
@@ -537,9 +615,183 @@ function setStatus(connected) {
     $("#btn-connect").disabled = connected;
     $("#btn-disconnect").disabled = !connected;
     document.querySelectorAll("main button").forEach((b) => {
-        if (b.id !== "btn-connect" && b.id !== "btn-disconnect") b.disabled = !connected;
+        if (b.id === "btn-connect" || b.id === "btn-disconnect") return;
+        // Front-door demo buttons are educational only — they never touch the
+        // badge, so they stay enabled regardless of connection state.
+        if (b.classList.contains("demo-btn")) return;
+        b.disabled = !connected;
     });
 }
+// setStatus(false) is called after buildFrontDoor() below so the demo
+// buttons exist before we walk the main-buttons disable loop.
+
+// ─── Front-door demo (no badge required) ──────────────────────────────
+//
+// Renders 4 positional-color buttons matching the badge's B1..B4.  Each
+// button knows its positional role; the per-button action label depends
+// on the currently-selected app in #demo-app.  Hover or click logs a
+// mock-fire line into #demo-feedback so first-time visitors understand
+// the metaphor before ever owning a badge.
+//
+// Positional system (matches dc29/bridges/registry.py):
+//   B1 green     — create / save / confirm / generate       (top-left)
+//   B2 cool-blue — status / visibility / toggle / communicate (top-right)
+//   B3 amber     — navigate / find / search / jump          (bottom-left)
+//   B4 warm-red  — destructive / exit / undo / delete       (bottom-right)
+
+const POSITIONAL_ROLES = {
+    1: { color: "green",    role: "create · save · confirm · generate" },
+    2: { color: "cool blue", role: "status · toggle · communicate" },
+    3: { color: "amber",    role: "navigate · find · search · jump" },
+    4: { color: "warm red", role: "destructive · exit · undo · delete" },
+};
+
+// Per-app demo shortcuts.  Mirrors the macOS-side entries in
+// dc29/bridges/registry.py for the apps we surface in the picker.  We
+// keep this duplicated rather than importing the Python registry so the
+// front door works as static HTML.
+const DEMO_APPS = {
+    default: {
+        title: "generic browser",
+        actions: {
+            1: { label: "new tab",     shortcut: "⌘T" },
+            2: { label: "refresh",     shortcut: "⌘R" },
+            3: { label: "reopen tab",  shortcut: "⇧⌘T" },
+            4: { label: "close tab",   shortcut: "⌘W" },
+        },
+    },
+    vscode: {
+        title: "VS Code",
+        actions: {
+            1: { label: "save",        shortcut: "⌘S" },
+            2: { label: "terminal",    shortcut: "⌃`" },
+            3: { label: "quick-open",  shortcut: "⌘P" },
+            4: { label: "close tab",   shortcut: "⌘W" },
+        },
+    },
+    github: {
+        title: "GitHub",
+        actions: {
+            1: { label: "open github.dev", shortcut: "." },
+            2: { label: "switch branch",   shortcut: "W" },
+            3: { label: "file finder",     shortcut: "T" },
+            4: { label: "close dialog",    shortcut: "Esc" },
+        },
+    },
+    jira: {
+        title: "Jira",
+        actions: {
+            1: { label: "create issue", shortcut: "C" },
+            2: { label: "assign to me", shortcut: "I" },
+            3: { label: "search",       shortcut: "/" },
+            4: { label: "cancel",       shortcut: "Esc" },
+        },
+    },
+    word: {
+        title: "Word",
+        actions: {
+            1: { label: "save",  shortcut: "⌘S" },
+            2: { label: "bold",  shortcut: "⌘B" },
+            3: { label: "find",  shortcut: "⌘F" },
+            4: { label: "undo",  shortcut: "⌘Z" },
+        },
+    },
+    excel: {
+        title: "Excel",
+        actions: {
+            1: { label: "save",          shortcut: "⌘S" },
+            2: { label: "toggle filter", shortcut: "⇧⌘L" },
+            3: { label: "find",          shortcut: "⌘F" },
+            4: { label: "undo",          shortcut: "⌘Z" },
+        },
+    },
+    chatgpt: {
+        title: "ChatGPT",
+        actions: {
+            1: { label: "submit", shortcut: "⌘↵" },
+            2: { label: "back",   shortcut: "⌘[" },
+            3: { label: "find",   shortcut: "⌘F" },
+            4: { label: "stop",   shortcut: "Esc" },
+        },
+    },
+    claude: {
+        title: "Claude",
+        actions: {
+            1: { label: "submit", shortcut: "⌘↵" },
+            2: { label: "back",   shortcut: "⌘[" },
+            3: { label: "find",   shortcut: "⌘F" },
+            4: { label: "stop",   shortcut: "Esc" },
+        },
+    },
+};
+
+function buildFrontDoor() {
+    const grid = $("#demo-grid");
+    const feedback = $("#demo-feedback");
+    const picker = $("#demo-app");
+    if (!grid || !feedback || !picker) return;
+
+    // One button per badge position.
+    for (let n = 1; n <= 4; n++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `demo-btn b${n}`;
+        btn.dataset.btn = String(n);
+        btn.setAttribute("aria-label", `Badge button ${n} demo`);
+        btn.innerHTML = `
+            <span class="pos">B${n} · ${POSITIONAL_ROLES[n].color}</span>
+            <span class="role">${POSITIONAL_ROLES[n].role}</span>
+            <span class="shortcut" data-shortcut></span>
+        `;
+        btn.addEventListener("mouseenter", () => previewButton(n));
+        btn.addEventListener("focus",      () => previewButton(n));
+        btn.addEventListener("click",      () => fireMockButton(n));
+        grid.appendChild(btn);
+    }
+
+    picker.addEventListener("change", () => {
+        refreshDemoLabels();
+        const app = DEMO_APPS[picker.value] || DEMO_APPS.default;
+        feedback.textContent = `Now pretending you're focused on ${app.title}. Hover or click a button.`;
+    });
+
+    refreshDemoLabels();
+}
+
+function currentDemoApp() {
+    const picker = $("#demo-app");
+    const key = picker ? picker.value : "default";
+    return DEMO_APPS[key] || DEMO_APPS.default;
+}
+
+function refreshDemoLabels() {
+    const app = currentDemoApp();
+    for (let n = 1; n <= 4; n++) {
+        const action = app.actions[n];
+        const cell = document.querySelector(`.demo-btn[data-btn="${n}"] [data-shortcut]`);
+        if (cell && action) cell.textContent = action.shortcut;
+    }
+}
+
+function previewButton(n) {
+    const app = currentDemoApp();
+    const action = app.actions[n];
+    const role = POSITIONAL_ROLES[n];
+    if (!action) return;
+    $("#demo-feedback").textContent =
+        `B${n} (${role.color}) → in ${app.title}: ${action.label} [${action.shortcut}]`;
+}
+
+function fireMockButton(n) {
+    const app = currentDemoApp();
+    const action = app.actions[n];
+    const role = POSITIONAL_ROLES[n];
+    if (!action) return;
+    $("#demo-feedback").textContent =
+        `▶ would fire ${action.shortcut} (${action.label}) in ${app.title} — B${n} ${role.color}.`;
+}
+
+buildFrontDoor();
 setStatus(false);
 
 // ─── Connect / Disconnect

@@ -711,6 +711,90 @@ def test_audio_reactive(browser) -> None:
         check("fftToColors returns 4 RGB tuples", len(colors) == 4 and all(len(c) == 3 for c in colors), str(colors))
 
 
+def test_front_door(browser) -> None:
+    """No-badge-attached front door — the panel that lets a first-time
+    visitor understand the positional system without owning hardware.
+    All four buttons must be visible and clickable WITHOUT a badge
+    connection, and the demo-app picker must rewrite the per-button
+    shortcut labels.  MAT-40."""
+    section("Front-door (no-badge-attached demo)")
+    with page_with_console_capture(browser) as page:
+        page.goto(URL, wait_until="networkidle", timeout=15000)
+
+        # Panel exists.
+        front_door = page.locator("#front-door")
+        check("front-door panel renders", front_door.count() == 1)
+        fd_text = page.text_content("#front-door") or ""
+        check(
+            "landing copy includes 'You do not need the badge'",
+            "You do not need the badge" in fd_text,
+        )
+        fd_html = page.inner_html("#front-door") or ""
+        check(
+            "links to writeup site (MAT-32)",
+            "MAT-32" in fd_text and "github.io/Defcon29-mute-button/docs" in fd_html,
+        )
+
+        # All four positional buttons are present, enabled, and carry
+        # their positional-color CSS class.
+        for n in (1, 2, 3, 4):
+            btn = page.locator(f".demo-btn[data-btn='{n}']")
+            check(f"button B{n} present", btn.count() == 1)
+            check(
+                f"button B{n} enabled (no badge required)",
+                not page.eval_on_selector(f".demo-btn[data-btn='{n}']", "el => el.disabled"),
+            )
+            cls = page.eval_on_selector(
+                f".demo-btn[data-btn='{n}']", "el => el.className"
+            )
+            check(f"button B{n} carries .b{n} positional class", f"b{n}" in cls, cls)
+
+        # Positional roles surface on each button (B1 green, B4 warm-red per registry).
+        b1_text = (page.text_content(".demo-btn[data-btn='1']") or "").lower()
+        check("B1 advertises green role", "green" in b1_text, b1_text)
+        b4_text = (page.text_content(".demo-btn[data-btn='4']") or "").lower()
+        check("B4 advertises warm-red role", "warm red" in b4_text, b4_text)
+
+        # Default app: hover B1 → feedback mentions B1 + the app name.
+        page.hover(".demo-btn[data-btn='1']")
+        page.wait_for_function(
+            "document.querySelector('#demo-feedback').textContent.includes('B1')",
+            timeout=2000,
+        )
+        fb = page.text_content("#demo-feedback") or ""
+        check(
+            "hover B1 surfaces app + shortcut in feedback",
+            "B1" in fb and "generic browser" in fb,
+            fb,
+        )
+
+        # Click B4 → feedback says "would fire" with shortcut.
+        page.click(".demo-btn[data-btn='4']")
+        fb = page.text_content("#demo-feedback") or ""
+        check("click B4 logs would-fire line",
+              "would fire" in fb and "B4" in fb, fb)
+
+        # Switch app → per-button labels update.
+        page.select_option("#demo-app", "vscode")
+        page.wait_for_function(
+            "document.querySelector('.demo-btn[data-btn=\"4\"] [data-shortcut]').textContent.length > 0",
+            timeout=2000,
+        )
+        b1_shortcut = page.text_content(".demo-btn[data-btn='1'] [data-shortcut]") or ""
+        check("VS Code: B1 shortcut shows ⌘S (save)", "S" in b1_shortcut, b1_shortcut)
+        b4_shortcut = page.text_content(".demo-btn[data-btn='4'] [data-shortcut]") or ""
+        check("VS Code: B4 shortcut shows ⌘W (close tab)", "W" in b4_shortcut, b4_shortcut)
+        b2_shortcut = page.text_content(".demo-btn[data-btn='2'] [data-shortcut]") or ""
+        check("VS Code: B2 shortcut shows terminal (`)", "`" in b2_shortcut, b2_shortcut)
+
+        # No JS errors during this whole flow.
+        check(
+            "no JS console errors during front-door interaction",
+            not page.console_errors,  # type: ignore[attr-defined]
+            "; ".join(page.console_errors),  # type: ignore[attr-defined]
+        )
+
+
 def test_onboarding_tour(browser) -> None:
     section("Onboarding tour (first-launch + manual replay)")
 
@@ -773,6 +857,7 @@ def main() -> int:
             test_rx_driven_panels(browser)
             test_audio_reactive(browser)
             test_bridges(browser)
+            test_front_door(browser)
             test_onboarding_tour(browser)
         except Exception as exc:
             print(f"\nFATAL: {type(exc).__name__}: {exc}")
