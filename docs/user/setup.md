@@ -126,9 +126,30 @@ Without this, the hotkey is silently disabled but everything else works.
 ## Autostart
 
 ```bash
-dc29 autostart install   # install login agent
-dc29 autostart status    # check if running
-dc29 autostart remove    # uninstall
+dc29 autostart install           # install — full TUI at login (recommended)
+dc29 autostart install --enable-all   # same, force-enable every bridge
+dc29 autostart install --headless     # bridges only, no terminal window
+dc29 autostart remove            # uninstall (also: dc29 autostart uninstall)
 ```
 
-Installs a launchd agent (macOS), systemd service (Linux), or Task Scheduler entry (Windows).
+**macOS** — installs a launchd agent (`com.dc29-badge.start`) that opens
+iTerm.app (or Terminal.app as a fallback) at login and runs `dc29 start`
+inside it.  The full bridge stack starts and the Textual TUI appears in the
+window.  Logs go to `~/.dc29_autostart.log`.
+
+**Linux** — installs a systemd user unit (`dc29-badge.service`).
+
+**Windows** — registers a Task Scheduler task (`DC29-Badge`).
+
+To restart the TUI without logging out:
+
+```bash
+# kick the launchd agent (macOS)
+launchctl kickstart -k "gui/$UID/com.dc29-badge.start"
+
+# or just run manually
+dc29 start
+```
+
+Upgrading from an older version that installed `com.dc29-badge.teams`?
+`dc29 autostart install` automatically removes the legacy agent.

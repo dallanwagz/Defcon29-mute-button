@@ -2571,7 +2571,14 @@ def config_init(
 
 autostart_app = typer.Typer(
     name="autostart",
-    help="Install or remove the dc29 teams bridge as a system service.",
+    help=(
+        "Install or remove the DC29 badge auto-start service.\n\n"
+        "Default behavior brings up `dc29 start` at login — the full bridge "
+        "stack + TUI in a visible terminal window.  Use --enable-all or "
+        "--enable <bridge> to override which bridges run; omit both to "
+        "honor [bridges] enabled = [...] from config.toml.  Pass --headless "
+        "for the legacy daemon (bridges only, no TUI window)."
+    ),
     no_args_is_help=True,
 )
 app.add_typer(autostart_app, name="autostart")
@@ -2586,35 +2593,87 @@ def autostart_install(
     ),
     hotkey: Optional[str] = typer.Option(
         None, "--toggle-hotkey",
-        help="Global hotkey for mute toggle (pynput format).",
+        help="Global hotkey for Teams mute toggle (pynput format).",
+    ),
+    enable: Optional[list[str]] = typer.Option(
+        None, "--enable",
+        help=(
+            "Enable a bridge at login (repeatable).  Stacks on top of any "
+            "[bridges] enabled = [...] from config.toml.  Default: rely on "
+            "the config file."
+        ),
+    ),
+    enable_all: bool = typer.Option(
+        False, "--enable-all",
+        help="Enable every bridge in the manifest at login.",
+    ),
+    headless: bool = typer.Option(
+        False, "--headless",
+        help=(
+            "Legacy behavior: run bridges only (no TUI window).  Useful for "
+            "headless / SSH-only setups, or when you do not want a terminal "
+            "window popping up at every login."
+        ),
     ),
 ) -> None:
-    """Install the Teams bridge as an auto-start service.
+    """Install dc29 as an auto-start service.
 
     \b
-    macOS  — installs a launchd plist in ~/Library/LaunchAgents/
-    Linux  — installs a systemd user unit in ~/.config/systemd/user/
+    macOS   — installs a launchd plist in ~/Library/LaunchAgents/
+    Linux   — installs a systemd user unit in ~/.config/systemd/user/
     Windows — installs a Task Scheduler task (requires admin)
+
+    By default the macOS agent launches the full TUI experience at login:
+    a visible iTerm / Terminal.app window running `dc29 start` with the
+    badge enumerated, bridges connected, and the Textual UI up.
+
+    Pass --headless to fall back to the legacy bridges-only daemon.
     """
     import platform
     import shutil
     import sys
+    from pathlib import Path
 
-    dc29_bin = shutil.which("dc29") or sys.executable + " -m dc29"
-    args = ["teams"]
+    dc29_bin = shutil.which("dc29")
+    if dc29_bin is None:
+        # shutil.which searches PATH; inside a venv that may not be set.
+        # Fall back to the entry point next to sys.executable (.venv/bin/dc29).
+        sibling = Path(sys.executable).parent / "dc29"
+        dc29_bin = str(sibling) if sibling.exists() else f"{sys.executable} -m dc29"
+
+    if headless:
+        sub_args: list[str] = ["flow"]
+    else:
+        sub_args = ["start"]
     if port:
-        args += ["--port", port]
+        sub_args += ["--port", port]
     if hotkey:
-        args += ["--toggle-hotkey", hotkey]
+        sub_args += ["--toggle-hotkey", hotkey]
+    if enable_all:
+        sub_args += ["--enable-all"]
+    for bridge in enable or []:
+        sub_args += ["--enable", bridge]
 
     system = platform.system()
 
     if system == "Darwin":
-        _install_launchd(dc29_bin, args)
+        if headless:
+            _install_launchd_headless(dc29_bin, sub_args)
+        else:
+            launcher = _resolve_launcher_path()
+            if launcher is None:
+                typer.echo(
+                    "Could not find tools/dc29-autostart-launch.sh next to "
+                    "the dc29 package.  Re-run from a repo checkout, or "
+                    "pass --headless.",
+                    err=True,
+                )
+                raise typer.Exit(1)
+            _install_launchd_tui(launcher, dc29_bin, sub_args)
     elif system == "Linux":
-        _install_systemd(dc29_bin, args)
+        _install_systemd(dc29_bin, sub_args)
     elif system == "Windows":
-        _install_wintask(dc29_bin, args)
+        _install_wintask(dc29_bin, sub_args)
     else:
         typer.echo(f"Unsupported platform: {system}", err=True)
         raise typer.Exit(1)
@@ -2622,7 +2681,12 @@ def autostart_install(
 
 @autostart_app.command("remove")
 def autostart_remove() -> None:
-    """Remove the auto-start service installed by 'dc29 autostart install'."""
+    """Remove the auto-start service installed by 'dc29 autostart install'.
+
+    Also cleans up the legacy ``com.dc29-badge.teams`` / ``dc29-teams.service``
+    / ``DC29-Teams-Bridge`` names from older versions so upgrades leave no
+    duplicate agents behind.
+    """
     import platform
 
     system = platform.system()
@@ -2637,24 +2701,99 @@ def autostart_remove() -> None:
         raise typer.Exit(1)
 
 
+# Alias — `uninstall` is what the issue done-criteria references and what
+# most users will try before remembering the canonical name is `remove`.
+autostart_app.command(
+    "uninstall",
+    help="Alias for 'dc29 autostart remove'.",
+)(autostart_remove)
+
+
 # ------------------------------------------------------------------
 # Platform autostart helpers
 # ------------------------------------------------------------------
 
-_LAUNCHD_LABEL = "com.dc29-badge.teams"
-_SYSTEMD_UNIT = "dc29-teams.service"
-_WIN_TASK = "DC29-Teams-Bridge"
+# Label bumped from the historical "...teams" so the legacy daemon and the
+# new TUI launcher don't both claim the badge after an in-place upgrade.
+_LAUNCHD_LABEL = "com.dc29-badge.start"
+_LAUNCHD_LEGACY_LABELS = ("com.dc29-badge.teams",)
+_SYSTEMD_UNIT = "dc29-badge.service"
+_SYSTEMD_LEGACY_UNITS = ("dc29-teams.service",)
+_WIN_TASK = "DC29-Badge"
+_WIN_LEGACY_TASKS = ("DC29-Teams-Bridge",)
 
 
-def _install_launchd(dc29_bin: str, args: list[str]) -> None:
+def _resolve_launcher_path() -> Optional[str]:
+    """Find tools/dc29-autostart-launch.sh relative to the dc29 package.
+
+    Walks up from the dc29/ directory so editable installs find it without
+    any extra config.  Returns None when the script is absent (e.g. wheel
+    installs that didn't bundle tools/).
+    """
     from pathlib import Path
+
+    here = Path(__file__).resolve()
+    for parent in [here.parent, *here.parents]:
+        candidate = parent / "tools" / "dc29-autostart-launch.sh"
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def _install_launchd_tui(launcher: str, dc29_bin: str, sub_args: list[str]) -> None:
+    """Install a one-shot launchd plist that opens iTerm/Terminal + dc29 start."""
+    from pathlib import Path
+
+    assert sub_args and sub_args[0] == "start", \
+        "_install_launchd_tui requires sub_args[0] == 'start'"
+    start_args = sub_args[1:]
+
+    program_args = ["/bin/bash", launcher, dc29_bin, *start_args]
+    _write_launchd_plist(
+        label=_LAUNCHD_LABEL,
+        program_args=program_args,
+        keep_alive=False,
+        log_path=str(Path.home() / ".dc29_autostart.log"),
+    )
+
+
+def _install_launchd_headless(dc29_bin: str, sub_args: list[str]) -> None:
+    """Install the legacy keep-alive launchd plist (bridges only, no TUI)."""
+    from pathlib import Path
+
+    program_args = [dc29_bin, *sub_args]
+    _write_launchd_plist(
+        label=_LAUNCHD_LABEL,
+        program_args=program_args,
+        keep_alive=True,
+        log_path=str(Path.home() / ".dc29_autostart.log"),
+    )
+
+
+def _write_launchd_plist(
+    *,
+    label: str,
+    program_args: list[str],
+    keep_alive: bool,
+    log_path: str,
+) -> None:
+    from html import escape
+    from pathlib import Path
+    import subprocess
 
     plist_dir = Path.home() / "Library" / "LaunchAgents"
     plist_dir.mkdir(parents=True, exist_ok=True)
-    plist_path = plist_dir / f"{_LAUNCHD_LABEL}.plist"
+    plist_path = plist_dir / f"{label}.plist"
 
-    program_args = [dc29_bin] + args
-    prog_args_xml = "\n".join(f"        <string>{a}</string>" for a in program_args)
+    if plist_path.exists():
+        subprocess.run(["launchctl", "unload", str(plist_path)], check=False)
+
+    _unload_legacy_launchd_labels()
+
+    prog_args_xml = "\n".join(
+        f"        <string>{escape(a)}</string>" for a in program_args
+    )
+    keep_alive_xml = "<true/>" if keep_alive else "<false/>"
 
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -2662,7 +2801,7 @@ def _install_launchd(dc29_bin: str, args: list[str]) -> None:
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>{_LAUNCHD_LABEL}</string>
+    <string>{label}</string>
     <key>ProgramArguments</key>
     <array>
 {prog_args_xml}
@@ -2670,33 +2809,47 @@ def _install_launchd(dc29_bin: str, args: list[str]) -> None:
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
-    <true/>
+    {keep_alive_xml}
     <key>StandardOutPath</key>
-    <string>{Path.home()}/.dc29_teams.log</string>
+    <string>{log_path}</string>
     <key>StandardErrorPath</key>
-    <string>{Path.home()}/.dc29_teams.log</string>
+    <string>{log_path}</string>
 </dict>
 </plist>
 """
     plist_path.write_text(plist)
     typer.echo(f"Wrote {plist_path}")
 
-    import subprocess
     subprocess.run(["launchctl", "load", str(plist_path)], check=False)
-    typer.echo(f"Loaded launchd agent {_LAUNCHD_LABEL}  (logs → ~/.dc29_teams.log)")
+    typer.echo(f"Loaded launchd agent {label}  (logs → {log_path})")
+
+
+def _unload_legacy_launchd_labels() -> None:
+    from pathlib import Path
+    import subprocess
+
+    for legacy in _LAUNCHD_LEGACY_LABELS:
+        legacy_path = Path.home() / "Library" / "LaunchAgents" / f"{legacy}.plist"
+        if legacy_path.exists():
+            subprocess.run(["launchctl", "unload", str(legacy_path)], check=False)
+            legacy_path.unlink()
+            typer.echo(f"Removed legacy launchd plist {legacy_path}")
 
 
 def _remove_launchd() -> None:
     from pathlib import Path
     import subprocess
 
-    plist_path = Path.home() / "Library" / "LaunchAgents" / f"{_LAUNCHD_LABEL}.plist"
-    if not plist_path.exists():
+    removed_any = False
+    for label in (_LAUNCHD_LABEL, *_LAUNCHD_LEGACY_LABELS):
+        plist_path = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+        if plist_path.exists():
+            subprocess.run(["launchctl", "unload", str(plist_path)], check=False)
+            plist_path.unlink()
+            typer.echo(f"Removed {plist_path}")
+            removed_any = True
+    if not removed_any:
         typer.echo("No launchd plist found — nothing to remove.")
-        return
-    subprocess.run(["launchctl", "unload", str(plist_path)], check=False)
-    plist_path.unlink()
-    typer.echo(f"Removed {plist_path}")
 
 
 def _install_systemd(dc29_bin: str, args: list[str]) -> None:
@@ -2707,9 +2860,17 @@ def _install_systemd(dc29_bin: str, args: list[str]) -> None:
     unit_dir.mkdir(parents=True, exist_ok=True)
     unit_path = unit_dir / _SYSTEMD_UNIT
 
-    exec_line = " ".join([dc29_bin] + args)
+    for legacy in _SYSTEMD_LEGACY_UNITS:
+        subprocess.run(
+            ["systemctl", "--user", "disable", "--now", legacy], check=False,
+        )
+        legacy_path = unit_dir / legacy
+        if legacy_path.exists():
+            legacy_path.unlink()
+
+    exec_line = " ".join([dc29_bin, *args])
     unit = f"""[Unit]
-Description=DC29 Badge Teams Bridge
+Description=DC29 Badge bridges
 After=network.target
 
 [Service]
@@ -2730,19 +2891,32 @@ def _remove_systemd() -> None:
     from pathlib import Path
     import subprocess
 
-    unit_path = Path.home() / ".config" / "systemd" / "user" / _SYSTEMD_UNIT
-    subprocess.run(["systemctl", "--user", "disable", "--now", _SYSTEMD_UNIT], check=False)
-    if unit_path.exists():
-        unit_path.unlink()
+    unit_dir = Path.home() / ".config" / "systemd" / "user"
+    removed_any = False
+    for unit in (_SYSTEMD_UNIT, *_SYSTEMD_LEGACY_UNITS):
+        unit_path = unit_dir / unit
+        subprocess.run(
+            ["systemctl", "--user", "disable", "--now", unit], check=False,
+        )
+        if unit_path.exists():
+            unit_path.unlink()
+            removed_any = True
+            typer.echo(f"Removed {unit_path}")
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-    typer.echo(f"Removed systemd unit {_SYSTEMD_UNIT}")
+    if not removed_any:
+        typer.echo("No systemd unit found — nothing to remove.")
 
 
 def _install_wintask(dc29_bin: str, args: list[str]) -> None:
     import subprocess
-    import sys
 
-    cmd_str = " ".join([f'"{dc29_bin}"'] + args)
+    for legacy in _WIN_LEGACY_TASKS:
+        subprocess.run(
+            ["powershell", "-Command",
+             f'Unregister-ScheduledTask -TaskName "{legacy}" -Confirm:$false'],
+            capture_output=True, text=True,
+        )
+
     ps_cmd = (
         f'$action = New-ScheduledTaskAction -Execute "{dc29_bin}" '
         f'-Argument "{" ".join(args)}"; '
@@ -2764,12 +2938,15 @@ def _install_wintask(dc29_bin: str, args: list[str]) -> None:
 def _remove_wintask() -> None:
     import subprocess
 
-    result = subprocess.run(
-        ["powershell", "-Command", f'Unregister-ScheduledTask -TaskName "{_WIN_TASK}" -Confirm:$false'],
-        capture_output=True, text=True,
-    )
-    if result.returncode == 0:
-        typer.echo(f"Removed Task Scheduler task '{_WIN_TASK}'")
-    else:
-        typer.echo(f"Failed to remove task: {result.stderr}", err=True)
-        raise typer.Exit(1)
+    removed_any = False
+    for task in (_WIN_TASK, *_WIN_LEGACY_TASKS):
+        result = subprocess.run(
+            ["powershell", "-Command",
+             f'Unregister-ScheduledTask -TaskName "{task}" -Confirm:$false'],
+            capture_output=True, text=True,
+        )
+        if result.returncode == 0:
+            typer.echo(f"Removed Task Scheduler task '{task}'")
+            removed_any = True
+    if not removed_any:
+        typer.echo("No Task Scheduler task found — nothing to remove.")

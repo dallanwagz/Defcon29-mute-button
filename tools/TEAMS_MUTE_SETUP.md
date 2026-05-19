@@ -125,9 +125,24 @@ echo -n "<token-from-probe>" > ~/.dc29_teams_token && chmod 600 ~/.dc29_teams_to
 dc29 autostart install
 ```
 
-Installs a launchd agent that starts `dc29 flow` at login. The agent uses the badge's USB serial port (auto-detected by VID/PID). Check status with:
+Installs a launchd agent (`com.dc29-badge.start`) that opens iTerm.app at
+login and runs `dc29 start` — the full bridge stack plus the Textual TUI.
+The badge serial port is auto-detected by VID/PID.
+
+To remove:
 
 ```bash
-dc29 autostart status
-dc29 autostart logs
+dc29 autostart remove   # or: dc29 autostart uninstall
+```
+
+Check whether the agent is loaded:
+
+```bash
+launchctl list | grep dc29
+```
+
+Tail the launch log:
+
+```bash
+tail -f ~/.dc29_autostart.log
 ```
