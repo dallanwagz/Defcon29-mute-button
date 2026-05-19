@@ -13,13 +13,22 @@ const STORAGE_KEY = "dc29.onboardingShown";
 
 const STEPS = [
     {
-        target: "#btn-connect",
-        title: "Welcome 👋",
+        target: "#front-door",
+        title: "No badge? Try it anyway",
         body:
-            "This is the DC29 badge config UI.  All controls talk to the badge via " +
-            "WebSerial — works in Chrome / Edge on macOS, Windows, and Linux.\n\n" +
-            "Click <b>Connect</b> first — Chrome will show a port picker.  Choose " +
-            "the badge's <code>usbmodem*</code> entry.",
+            "Don't have the DC29 badge in hand?  Use the four colored buttons at " +
+            "the top of the page to feel out the positional system: B1 warm-red, " +
+            "B2 cool-blue, B3 amber, B4 green — each role is fixed, only the " +
+            "app's shortcut changes.\n\n" +
+            "Pick an app from the dropdown to see what each button would fire.",
+    },
+    {
+        target: "#btn-connect",
+        title: "Have the badge? Connect",
+        body:
+            "When you do plug a badge in, click <b>Connect</b> — Chrome will show " +
+            "a port picker.  Choose the <code>usbmodem*</code> entry.  Works in " +
+            "Chrome / Edge on macOS, Windows, and Linux.",
     },
     {
         target: "#event-log",
