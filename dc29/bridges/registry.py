@@ -6,11 +6,11 @@ Every entry is a :class:`~dc29.bridges.generic.PageDef` that describes:
   - 4 shortcuts mapped to the 4 button positions
   - brand color for the context-switch flash animation
 
-Positional semantics (always):
-  B1 warm-red  — destructive / exit / undo / delete
-  B2 cool-blue — status / visibility / toggle / communicate
-  B3 amber     — navigate / find / search / jump
-  B4 green     — create / save / confirm / generate
+Positional semantics (always — post-2026-05-01 layout, see colors.py):
+  B1 green     — create / save / confirm / generate            (top-left)
+  B2 cool-blue — status / visibility / toggle / communicate    (top-right)
+  B3 amber     — navigate / find / search / jump               (bottom-left)
+  B4 warm-red  — destructive / exit / undo / delete / close    (bottom-right)
 
 Native apps use process-name matching.  Web apps use window-title matching
 (``match_window_title=True``) — the substring appears in the browser tab title.
