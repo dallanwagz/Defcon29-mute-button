@@ -1,17 +1,24 @@
-name: Deploy web/dc29-config to GitHub Pages
+name: Deploy DC29 writeup site + WebSerial config to GitHub Pages
 
+# Builds and deploys a combined artifact:
+#   /                   -> MkDocs writeup site  (docs/writeups/, themed by mkdocs.yml)
+#   /dc29-config/       -> WebSerial config UI  (web/dc29-config/, static)
+#
 # Triggers:
-#   - push to main that touches anything under web/dc29-config/
+#   - push to main that touches the writeup source, the workflow, or the
+#     WebSerial config UI
 #   - manual run (workflow_dispatch)
 #
 # One-time user setup (must be done in the GitHub web UI before this
 # workflow can publish anything):
-#   Repo → Settings → Pages → Source: GitHub Actions
+#   Repo -> Settings -> Pages -> Source: GitHub Actions
 
 on:
   push:
     branches: [main]
     paths:
+      - 'docs/writeups/**'
+      - 'mkdocs.yml'
       - 'web/dc29-config/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -27,23 +34,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install MkDocs + Material
+        run: pip install "mkdocs-material>=9.5"
+
+      - name: Build MkDocs site (strict)
+        run: mkdocs build --strict
+
+      - name: Bundle WebSerial config UI under /dc29-config/
+        run: |
+          mkdir -p site/dc29-config
+          cp -R web/dc29-config/. site/dc29-config/
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload web/dc29-config as Pages artifact
+      - name: Upload combined site as Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./web/dc29-config
+          path: ./site
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

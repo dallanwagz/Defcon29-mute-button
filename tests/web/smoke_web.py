@@ -37,7 +37,7 @@ from typing import Iterator
 from playwright.sync_api import sync_playwright, Page, ConsoleMessage, Error as PWError
 
 
-URL = "https://dallanwagz.github.io/Defcon29-mute-button/"
+URL = "https://dallanwagz.github.io/Defcon29-mute-button/dc29-config/"
 
 # Mock-serial scaffolding injected before the page's modules load.
 # Provides a fake `navigator.serial` API + globals to capture writes

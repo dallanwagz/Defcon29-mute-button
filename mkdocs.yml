@@ -1,0 +1,93 @@
+site_name: 'Mata Faca · DC29 Badge Writeups'
+site_url: 'https://dallanwagz.github.io/Defcon29-mute-button/'
+site_author: 'Dallan Wagner'
+site_description: >-
+  A five-part series on turning a DEF CON 29 badge into a productive macro keypad —
+  firmware, bridges, positional color, and a HID-capable threat model.
+  Published by Mata Faca. Engineer byline: Dallan Wagner.
+
+repo_url: 'https://github.com/dallanwagz/Defcon29-mute-button'
+repo_name: 'dallanwagz/Defcon29-mute-button'
+edit_uri: 'edit/main/docs/writeups/'
+
+copyright: >-
+  © Mata Faca — security research, education, and evangelism.
+  Engineer byline: Dallan Wagner.
+
+docs_dir: 'docs/writeups'
+site_dir: 'site'
+strict: true
+
+theme:
+  name: 'material'
+  features:
+    - 'navigation.tabs'
+    - 'navigation.top'
+    - 'navigation.footer'
+    - 'content.code.copy'
+    - 'content.action.edit'
+    - 'toc.follow'
+    - 'search.suggest'
+    - 'search.highlight'
+  palette:
+    - media: '(prefers-color-scheme: light)'
+      scheme: 'default'
+      primary: 'black'
+      accent: 'amber'
+      toggle:
+        icon: 'material/weather-night'
+        name: 'Switch to dark mode'
+    - media: '(prefers-color-scheme: dark)'
+      scheme: 'slate'
+      primary: 'black'
+      accent: 'amber'
+      toggle:
+        icon: 'material/weather-sunny'
+        name: 'Switch to light mode'
+  font:
+    text: 'Inter'
+    code: 'JetBrains Mono'
+  icon:
+    repo: 'fontawesome/brands/github'
+
+extra:
+  social:
+    - icon: 'fontawesome/brands/github'
+      link: 'https://github.com/dallanwagz/Defcon29-mute-button'
+      name: 'Source on GitHub'
+    - icon: 'fontawesome/brands/github'
+      link: 'https://github.com/compukidmike/Defcon29'
+      name: 'Upstream badge firmware'
+
+plugins:
+  - 'search'
+
+markdown_extensions:
+  - 'admonition'
+  - 'attr_list'
+  - 'def_list'
+  - 'footnotes'
+  - 'md_in_html'
+  - 'tables'
+  - 'toc':
+      permalink: true
+  - 'pymdownx.details'
+  - 'pymdownx.highlight':
+      anchor_linenums: true
+      line_spans: '__span'
+      pygments_lang_class: true
+  - 'pymdownx.inlinehilite'
+  - 'pymdownx.snippets'
+  - 'pymdownx.superfences'
+  - 'pymdownx.tabbed':
+      alternate_style: true
+
+nav:
+  - 'Series index': 'index.md'
+  - 'Posts':
+      - 'Post 1 — Four-button keypad': 'post-1-four-button-keypad.md'
+      - 'Post 2 — Positional color system': 'post-2-positional-color-system.md'
+      - 'Post 3 — Firmware animation': 'post-3-firmware-animation.md'
+      - 'Post 4 — Bridge architecture': 'post-4-bridge-architecture.md'
+      - 'Post 5 — HID threat model': 'post-5-threat-modeling.md'
+  - 'Authoring guide': 'authoring.md'
